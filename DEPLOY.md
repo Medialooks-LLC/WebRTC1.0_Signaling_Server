@@ -18,15 +18,15 @@ Download from the [releases page](https://github.com/Medialooks-LLC/WebRTC1.0_Si
 
 | File | Contents |
 | --- | --- |
-| `webrtc1-signaling-server-1.2.0-deploy.zip` | `docker-compose.yml`, `.env.example`, this instruction, the Let's Encrypt hook |
-| `webrtc1-signaling-server-1.2.0-docker-amd64.tar.gz` | the Docker image |
+| `webrtc1-signaling-server-1.3.0-deploy.zip` | `docker-compose.yml`, `.env.example`, this instruction, the Let's Encrypt hook |
+| `webrtc1-signaling-server-1.3.0-docker-amd64.tar.gz` | the Docker image |
 | `SHA256SUMS` | checksums of both |
 
 ```sh
 sha256sum -c SHA256SUMS
-sudo unzip webrtc1-signaling-server-1.2.0-deploy.zip -d /opt
-sudo mv /opt/webrtc1-signaling-server-1.2.0-deploy /opt/signaling
-sudo docker load -i webrtc1-signaling-server-1.2.0-docker-amd64.tar.gz
+sudo unzip webrtc1-signaling-server-1.3.0-deploy.zip -d /opt
+sudo mv /opt/webrtc1-signaling-server-1.3.0-deploy /opt/signaling
+sudo docker load -i webrtc1-signaling-server-1.3.0-docker-amd64.tar.gz
 cd /opt/signaling
 ```
 
@@ -39,7 +39,7 @@ To build the image yourself instead:
 ```sh
 git clone https://github.com/Medialooks-LLC/WebRTC1.0_Signaling_Server.git
 cd WebRTC1.0_Signaling_Server
-sudo docker build -t ghcr.io/medialooks-llc/webrtc1-signaling-server:1.2.0 .
+sudo docker build -t ghcr.io/medialooks-llc/webrtc1-signaling-server:1.3.0 .
 ```
 
 ## 3. TLS certificate

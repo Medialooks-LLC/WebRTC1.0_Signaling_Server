@@ -2,7 +2,8 @@
 <html lang="en">
 <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#0b0e14">
     <title>Duplex · Medialooks WebRTC</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%232f6fe4'/%3E%3Ccircle cx='12' cy='12' r='2.5' fill='white'/%3E%3Cpath d='M8 8a5.5 5.5 0 0 0 0 8M16 8a5.5 5.5 0 0 1 0 8' fill='none' stroke='white' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
     <link rel="stylesheet" href="/ml-assets/app.css">
@@ -15,24 +16,27 @@
     </header>
     <main class="layout">
         <section class="stage">
-            <div class="screen">
-                <video id="remote" autoplay playsinline></video>
-                <div id="placeholder" class="placeholder">Starting…</div>
-                <pre id="stats" class="stats" hidden></pre>
-                <video id="local" class="inset" autoplay playsinline muted></video>
-            </div>
-            <div class="toolbar">
-                <select id="source" aria-label="Source">
-                    <option value="camera">Camera and microphone</option>
-                    <option value="screen">Screen</option>
-                    <option value="test">Test pattern</option>
-                    <option value="none">Receive only</option>
-                </select>
-                <button id="mute-audio" type="button" data-icon="mic">Mute mic</button>
-                <button id="mute-video" type="button" data-icon="video">Stop video</button>
-                <button id="fullscreen" type="button" data-icon="fullscreen">Full screen</button>
-                <button id="toggle-stats" type="button" data-icon="stats">Statistics</button>
-                <button id="hangup" type="button" class="end" data-icon="hangup" disabled>Hang up</button>
+            <div class="player">
+                <div class="screen">
+                    <video id="remote" autoplay playsinline></video>
+                    <div id="placeholder" class="placeholder">Starting…</div>
+                    <pre id="stats" class="stats" hidden></pre>
+                    <video id="local" class="inset" autoplay playsinline muted></video>
+                </div>
+                <div class="toolbar">
+                    <select id="source" aria-label="Source">
+                        <option value="camera">Camera and microphone</option>
+                        <option value="screen">Screen</option>
+                        <option value="test">Test pattern</option>
+                        <option value="none">Receive only</option>
+                    </select>
+                    <button id="flip" type="button" data-icon="flip" hidden>Switch camera</button>
+                    <button id="mute-audio" type="button" data-icon="mic">Mute mic</button>
+                    <button id="mute-video" type="button" data-icon="video">Stop video</button>
+                    <button id="fullscreen" type="button" data-icon="fullscreen">Full screen</button>
+                    <button id="toggle-stats" type="button" data-icon="stats">Statistics</button>
+                    <button id="hangup" type="button" class="end" data-icon="hangup" disabled>Hang up</button>
+                </div>
             </div>
         </section>
         <aside>
@@ -86,7 +90,9 @@
             $('room').textContent = page.room || '-';
             $('name').textContent = name;
             $('target').textContent = target || '-';
+            MLPage.offerSources($('source'));
             $('source').value = page.query.get('source') || 'camera';
+            if ($('source').selectedIndex < 0) $('source').value = 'camera'; // a choice that is not offered
 
             function placeholder(text) {
                 $('placeholder').textContent = text;
@@ -114,9 +120,16 @@
                 }
             }
 
+            // The small picture of ourselves; there is none without video.
+            function showSelf() {
+                $('local').srcObject = source.stream;
+                $('local').hidden = !(source.stream && source.stream.getVideoTracks().length);
+            }
+
             placeholder('Waiting for access to the source…');
             source = await openSource($('source').value);
-            $('local').srcObject = source.stream;
+            showSelf();
+            await MLPage.offerCameraSwitch($('flip'), $('source').value);
 
             const client = new MLWebRTC.Client({
                 signaling: page.signaling,
@@ -135,6 +148,7 @@
             function clearPeer(text) {
                 activeId = null;
                 remote.srcObject = null;
+                MLPage.keepAwake(false);
                 $('hangup').disabled = true;
                 $('target').textContent = target || '-';
                 placeholder(text);
@@ -182,6 +196,7 @@
             client.on('stream', ({ peerId, stream }) => {
                 if (peerId !== activeId) showPeer(peerId);
                 MLPage.showStream(remote, stream);
+                MLPage.keepAwake(true);
                 placeholder('');
                 status('Connected with ' + client.nameOf(peerId), 'ok');
             });
@@ -202,14 +217,38 @@
             MLPage.setupTurnForm(() => location.reload());
             MLPage.setupChat((text) => !!activeId && client.sendMessage(activeId, text));
 
-            $('source').addEventListener('change', async () => {
-                const next = await openSource($('source').value);
+            // Takes another source into use, in the open call as well.
+            function useSource(next) {
                 const previous = source;
                 source = next;
                 applyMute();
-                $('local').srcObject = source.stream;
+                showSelf();
                 client.setLocalStream(source.stream);
                 previous.stop();
+            }
+
+            function busy(running) {
+                $('source').disabled = running;
+                $('flip').disabled = running;
+            }
+
+            $('source').addEventListener('change', async () => {
+                busy(true);
+                useSource(await openSource($('source').value));
+                await MLPage.offerCameraSwitch($('flip'), $('source').value);
+                busy(false);
+            });
+            $('flip').addEventListener('click', async () => {
+                busy(true);
+                try {
+                    useSource(await MLPage.switchCamera(source));
+                } catch (error) {
+                    log('Cannot open the camera: ' + error.message);
+                    $('source').value = 'none';
+                    useSource(await openSource('none'));
+                    $('flip').hidden = true;
+                }
+                busy(false);
             });
             const toggle = (kind, button, offText, onText) => $(button).addEventListener('click', () => {
                 muted[kind] = !muted[kind];

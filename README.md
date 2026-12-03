@@ -54,6 +54,9 @@ times out. In that case set the property to `false` before `Login`.
 | `/streamer` | publish a camera, a screen or a test pattern |
 | `/room/peer-name` | watch that peer; a two-way page if the peer is in `duplex` or `any` mode |
 
+The pages fit phones, tablets and computers. On a phone with two cameras the streamer and two-way
+pages have a "Switch camera" button; sharing the screen is not offered on phones and tablets.
+
 Parameters you can add to an address:
 
 | Page | Parameters |

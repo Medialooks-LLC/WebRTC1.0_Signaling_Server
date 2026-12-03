@@ -2,12 +2,15 @@ Signaling server and browser pages for the classic (1.0) Medialooks WebRTC compo
 
 ## Changed in this version
 
-- The files of the former SimpleWebRTC pages (`/simplewebrtc.bundle.js`, `/jquery.min.js`,
-  `/style.css`) are no longer served. Own pages that load them must bring their own copies or move
-  to `ml-webrtc.js`.
-- Wowza support is removed.
-- Janus multicast no longer needs extra packages and is part of the Docker image. List your Janus
-  server in `JANUS_URLS`; the server no longer connects to addresses that only a client names.
+- The web pages fit phones, tablets and laptops: larger touch controls, and on a phone held sideways
+  the video fills the height with the buttons beside it.
+- The video box takes the shape of the picture, so an upright phone camera is shown upright.
+- The streamer and two-way pages have a "Switch camera" button on phones with two cameras. Screen
+  sharing is not offered on phones and tablets.
+- Phones are asked to keep their screen on while publishing or watching.
+- Fixed: the two-way page could stay black when the browser did not start video with sound by
+  itself. It now shows "Tap to play".
+- Fixed: "Receive only" showed an empty box for the own picture.
 
 ## Files
 

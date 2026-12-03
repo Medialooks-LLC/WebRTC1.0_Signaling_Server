@@ -177,6 +177,8 @@
         };
     }
 
+    let facing = '';     // camera of a phone: '' the browser's choice, 'user' front, 'environment' back
+
     // kind: camera, screen, test or none. Resolves to { stream, stop() }.
     async function openSource(kind) {
         if (kind === 'none') return { stream: null, stop() {} };
@@ -188,6 +190,7 @@
             stream = await devices.getDisplayMedia({ video: true, audio: true });
         } else {
             const video = { width: { ideal: 1280 }, height: { ideal: 720 } };
+            if (facing) video.facingMode = { ideal: facing };
             // Fall back to whatever exists if there is no camera or no microphone.
             stream = await devices.getUserMedia({ video, audio: true })
                 .catch(() => devices.getUserMedia({ video }))
@@ -195,6 +198,93 @@
         }
         return { stream, stop: () => stream.getTracks().forEach((track) => track.stop()) };
     }
+
+    // Phones and tablets; iPadOS calls itself a Mac.
+    const agent = global.navigator.userAgent;
+    const handheld = /Android|iPhone|iPad|iPod|Mobile/.test(agent) ||
+        (/Macintosh/.test(agent) && global.navigator.maxTouchPoints > 1);
+
+    // Pages on phones and tablets cannot capture the screen, so that choice is removed there.
+    function offerSources(select) {
+        const devices = global.navigator.mediaDevices;
+        if (!handheld && (!devices || devices.getDisplayMedia)) return;
+        const screen = select.querySelector('option[value="screen"]');
+        if (screen) screen.remove();
+    }
+
+    // The "Switch camera" button is for phones and tablets with two cameras. Browsers tell how
+    // many there are only after access to one was granted.
+    async function offerCameraSwitch(button, kind) {
+        const devices = global.navigator.mediaDevices;
+        let cameras = 0;
+        if (kind === 'camera' && handheld && devices && devices.enumerateDevices) {
+            cameras = (await devices.enumerateDevices()).filter((device) => device.kind === 'videoinput').length;
+        }
+        button.hidden = cameras < 2;
+    }
+
+    // Stops the camera source and resolves to a source with the other camera.
+    async function switchCamera(source) {
+        const track = source.stream && source.stream.getVideoTracks()[0];
+        const before = (track && track.getSettings().facingMode) || facing || 'user';
+        facing = before === 'environment' ? 'user' : 'environment';
+        source.stop(); // many phones cannot open both cameras at once
+        try {
+            return await openSource('camera');
+        } catch (error) {
+            log('Cannot switch the camera: ' + error.message);
+            facing = before;
+            return openSource('camera');
+        }
+    }
+
+    let awakeWanted = false;
+    let awakeLock = null;
+
+    // A phone that switches its screen off also stops the page, so it is asked to stay on.
+    async function keepAwake(wanted) {
+        awakeWanted = wanted;
+        if (!wanted) {
+            if (awakeLock) awakeLock.release().catch(() => {});
+            awakeLock = null;
+            return;
+        }
+        if (awakeLock || !global.navigator.wakeLock || document.visibilityState !== 'visible') return;
+        try {
+            const lock = await global.navigator.wakeLock.request('screen');
+            if (!awakeWanted || awakeLock) {
+                await lock.release();
+                return;
+            }
+            awakeLock = lock;
+            lock.addEventListener('release', () => { if (awakeLock === lock) awakeLock = null; });
+        } catch (error) {
+            console.log('The screen may switch off: ' + error.message);
+        }
+    }
+
+    // The system takes the lock away while the page is in the background.
+    document.addEventListener('visibilitychange', () => { if (awakeWanted) keepAwake(true); });
+
+    // A picture box takes the shape of its video, so that the camera of a phone held upright is
+    // not shown as a narrow strip.
+    function followShape(video) {
+        const inset = video.classList.contains('inset');
+        const box = inset ? video : video.parentElement;
+        const property = inset ? '--inset-ratio' : '--screen-ratio';
+        const update = () => {
+            const { videoWidth: width, videoHeight: height } = video;
+            if (width && height) box.style.setProperty(property, width + ' / ' + height);
+            else box.style.removeProperty(property);
+            if (inset) video.classList.toggle('portrait', height > width);
+        };
+        ['loadedmetadata', 'resize', 'emptied'].forEach((type) => video.addEventListener(type, update));
+    }
+
+    document.querySelectorAll('.screen video').forEach(followShape);
+
+    // A page that the "back" gesture brings back from memory has closed its connection already.
+    global.addEventListener('pageshow', (event) => { if (event.persisted) global.location.reload(); });
 
     const previousBytes = new WeakMap();
 
@@ -259,8 +349,10 @@
         const card = $('turn');
         card.innerHTML = '<summary>TURN server<small id="turn-state"></small></summary>' +
             '<form id="turn-form">' +
-            '<label>Address <input id="turn-url" placeholder="turn:turn.example.com:3478" autocomplete="off"></label>' +
-            '<label>User name <input id="turn-user" autocomplete="off"></label>' +
+            '<label>Address <input id="turn-url" placeholder="turn:turn.example.com:3478" autocomplete="off" ' +
+            'autocapitalize="off" autocorrect="off" spellcheck="false"></label>' +
+            '<label>User name <input id="turn-user" autocomplete="off" autocapitalize="off" autocorrect="off" ' +
+            'spellcheck="false"></label>' +
             '<label>Password <input id="turn-password" type="password" autocomplete="new-password"></label>' +
             '<p id="turn-error" class="hint notice" hidden></p>' +
             '<span class="row"><button class="primary">Save</button><button type="button" id="turn-remove">Remove</button></span>' +
@@ -308,14 +400,39 @@
         show();
     }
 
+    // Browsers, those of phones above all, may refuse to start a video with sound by itself.
+    // Then a button over the picture starts it.
+    function offerPlay(video) {
+        const screen = video.parentElement;
+        if (screen.querySelector('.tap')) return;
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'tap primary';
+        button.dataset.icon = 'play';
+        button.textContent = 'Tap to play';
+        const done = () => {
+            button.remove();
+            video.removeEventListener('playing', done);
+            video.removeEventListener('emptied', done);
+        };
+        video.addEventListener('playing', done);
+        video.addEventListener('emptied', done);
+        button.addEventListener('click', () => video.play().catch((error) => log('Cannot play: ' + error.message)));
+        screen.appendChild(button);
+    }
+
     // Autoplay is only allowed for muted video until the user interacts with the page.
     function showStream(video, stream) {
         if (video.srcObject !== stream) video.srcObject = stream;
-        video.play().catch((error) => log('Playback is waiting for a click: ' + error.message));
+        video.play().catch((error) => {
+            log('Playback is waiting for a click: ' + error.message);
+            if (error.name === 'NotAllowedError') offerPlay(video);
+        });
     }
 
     global.MLPage = {
         $, settings, randomName, pageUrl, log, status, addChat, setupChat, renderMembers, reportClient,
-        openSource, describeStats, fullscreen, copyText, showStream, savedTurn, setupTurnForm
+        openSource, offerSources, offerCameraSwitch, switchCamera, keepAwake, describeStats, fullscreen,
+        copyText, showStream, savedTurn, setupTurnForm
     };
 })(window);
