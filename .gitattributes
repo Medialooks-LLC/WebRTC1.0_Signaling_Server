@@ -1,0 +1,5 @@
+# Files used on Linux keep LF line endings.
+*.sh text eol=lf
+Dockerfile text eol=lf
+*.yml text eol=lf
+.env.example text eol=lf

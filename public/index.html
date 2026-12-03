@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Medialooks WebRTC 1.0 signaling server</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%232f6fe4'/%3E%3Ccircle cx='12' cy='12' r='2.5' fill='white'/%3E%3Cpath d='M8 8a5.5 5.5 0 0 0 0 8M16 8a5.5 5.5 0 0 1 0 8' fill='none' stroke='white' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
+    <link rel="stylesheet" href="/ml-assets/app.css">
+</head>
+<body>
+    <header>
+        <span class="brand">Medialooks WebRTC 1.0</span>
+        <h1>Signaling server</h1>
+        <span class="status ok">Running</span>
+    </header>
+    <main class="single stage">
+        <div class="intro">
+            <p class="title">Connect browsers and Medialooks clients</p>
+            <p class="lead">Pick a room and a peer name, then publish, watch or talk from this browser.</p>
+        </div>
+        <div class="card">
+            <h2>Room and peer</h2>
+            <div class="fields">
+                <label>Room <input id="room"></label>
+                <label>Peer name <input id="peer"></label>
+            </div>
+            <p class="hint">A peer is addressed as server/room/peer-name.</p>
+        </div>
+        <nav class="tiles" aria-label="Browser pages">
+            <a id="streamer" class="card tile">
+                <span class="tile-icon broadcast"></span>
+                <strong>Streamer</strong>
+                <span>Publish a camera, a screen or a test pattern from this browser under this room and name.</span>
+                <em>Open streamer</em>
+            </a>
+            <a id="viewer" class="card tile">
+                <span class="tile-icon watch"></span>
+                <strong>Viewer</strong>
+                <span>Watch the peer. The same page opens at server/room/peer-name.</span>
+                <em>Open viewer</em>
+            </a>
+            <a id="duplex" class="card tile">
+                <span class="tile-icon talk"></span>
+                <strong>Duplex</strong>
+                <span>Send to the peer and receive from it. You join the room as "duplex".</span>
+                <em>Open duplex</em>
+            </a>
+        </nav>
+        <div class="card">
+            <h2>Medialooks C++ / .NET clients</h2>
+            <label>Connection string
+                <span class="row"><input id="client-link" readonly><button id="copy-link" type="button" data-icon="copy">Copy</button></span>
+            </label>
+            <p id="tls-hint" class="hint notice" hidden>The C++ client connects over TLS only: run the server with "secure": true for it.</p>
+        </div>
+    </main>
+    <script src="/ml-assets/ml-page.js"></script>
+    <script>
+        (function () {
+            'use strict';
+            const { $, randomName, pageUrl } = MLPage;
+            const page = MLPage.settings();
+            const prefill = location.pathname.split('/')[1];
+
+            $('room').value = page.query.get('room') || (prefill && prefill !== 'index.html' ? decodeURIComponent(prefill) : randomName('Room'));
+            $('peer').value = page.query.get('target') || randomName('Peer');
+
+            function update() {
+                const room = $('room').value.trim();
+                const peer = $('peer').value.trim();
+                const target = pageUrl(location.origin, room, peer);
+                const query = '?room=' + encodeURIComponent(room) + '&name=' + encodeURIComponent(peer);
+                $('streamer').href = '/streamer' + query;
+                $('viewer').href = target + '?page=viewer';
+                $('duplex').href = target + '?page=duplex';
+                $('client-link').value = location.origin + '/' + room + '/' + peer;
+                $('tls-hint').hidden = location.protocol === 'https:';
+            }
+
+            $('room').addEventListener('input', update);
+            $('peer').addEventListener('input', update);
+            $('copy-link').addEventListener('click', () => MLPage.copyText($('client-link').value, $('copy-link')));
+            update();
+        })();
+    </script>
+</body>
+</html>

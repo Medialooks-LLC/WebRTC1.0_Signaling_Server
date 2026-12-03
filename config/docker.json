@@ -1,0 +1,18 @@
+{
+  "/* about */": "Used by the Docker image. Change settings with the environment variables of docker-compose.yml, see DEPLOY.md.",
+  "server": {
+    "port": 8889,
+    "secure": true,
+    "cert": "/certs/fullchain.pem",
+    "key": "/certs/privkey.pem"
+  },
+  "rooms": {
+    "maxClients": 0
+  },
+  "stunservers": [
+    {
+      "url": "stun:stun.l.google.com:19302"
+    }
+  ],
+  "turnservers": []
+}

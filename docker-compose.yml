@@ -1,0 +1,39 @@
+# Medialooks WebRTC 1.0 signaling server.
+# Settings come from the .env file next to this file: copy .env.example to .env and edit it.
+# The full instruction is in DEPLOY.md.
+
+services:
+  signaling:
+    image: ${SIGNALING_IMAGE:-ghcr.io/medialooks-llc/webrtc1-signaling-server:1.1.0}
+    restart: unless-stopped
+    ports:
+      - "${HTTPS_PORT:-443}:8889"
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN in the .env file}
+      PUBLIC_PORT: ${HTTPS_PORT:-443}
+      SSL_CERT: /certs/${SSL_CERT_FILE:-fullchain.pem}
+      SSL_KEY: /certs/${SSL_KEY_FILE:-privkey.pem}
+      SSL_PASSPHRASE: ${SSL_PASSPHRASE:-}
+      SECURE: ${SECURE:-}
+      MIN_TLS_VERSION: ${MIN_TLS_VERSION:-}
+      STUN_URLS: ${STUN_URLS:-}
+      TURN_URLS: ${TURN_URLS:-}
+      TURN_SECRET: ${TURN_SECRET:-}
+      TURN_USERNAME: ${TURN_USERNAME:-}
+      TURN_PASSWORD: ${TURN_PASSWORD:-}
+      TURN_EXPIRY: ${TURN_EXPIRY:-}
+      TURN_ORIGINS: ${TURN_ORIGINS:-}
+      TURN_FOR_SDK_CLIENTS: ${TURN_FOR_SDK_CLIENTS:-}
+      MAX_CLIENTS_PER_ROOM: ${MAX_CLIENTS_PER_ROOM:-}
+    volumes:
+      - ${CERTS_DIR:-./certs}:/certs:ro
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"

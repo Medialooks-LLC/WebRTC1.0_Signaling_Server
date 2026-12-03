@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Duplex · Medialooks WebRTC</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%232f6fe4'/%3E%3Ccircle cx='12' cy='12' r='2.5' fill='white'/%3E%3Cpath d='M8 8a5.5 5.5 0 0 0 0 8M16 8a5.5 5.5 0 0 1 0 8' fill='none' stroke='white' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
+    <link rel="stylesheet" href="/ml-assets/app.css">
+</head>
+<body>
+    <header>
+        <a class="brand" href="/">Medialooks WebRTC 1.0</a>
+        <h1>Duplex</h1>
+        <span id="status" class="status">Starting…</span>
+    </header>
+    <main class="layout">
+        <section class="stage">
+            <div class="screen">
+                <video id="remote" autoplay playsinline></video>
+                <div id="placeholder" class="placeholder">Starting…</div>
+                <pre id="stats" class="stats" hidden></pre>
+                <video id="local" class="inset" autoplay playsinline muted></video>
+            </div>
+            <div class="toolbar">
+                <select id="source" aria-label="Source">
+                    <option value="camera">Camera and microphone</option>
+                    <option value="screen">Screen</option>
+                    <option value="test">Test pattern</option>
+                    <option value="none">Receive only</option>
+                </select>
+                <button id="mute-audio" type="button" data-icon="mic">Mute mic</button>
+                <button id="mute-video" type="button" data-icon="video">Stop video</button>
+                <button id="fullscreen" type="button" data-icon="fullscreen">Full screen</button>
+                <button id="toggle-stats" type="button" data-icon="stats">Statistics</button>
+                <button id="hangup" type="button" class="end" data-icon="hangup" disabled>Hang up</button>
+            </div>
+        </section>
+        <aside>
+            <div class="card">
+                <h2>Connection</h2>
+                <dl>
+                    <dt>Server</dt><dd id="server"></dd>
+                    <dt>Room</dt><dd id="room"></dd>
+                    <dt>My name</dt><dd id="name"></dd>
+                    <dt>Peer</dt><dd id="target"></dd>
+                </dl>
+            </div>
+            <div class="card">
+                <h2>In this room</h2>
+                <ul id="members" class="members"></ul>
+            </div>
+            <div class="card">
+                <h2>Messages</h2>
+                <ul id="chat-messages"></ul>
+                <form id="chat-form">
+                    <input id="chat-input" autocomplete="off" placeholder="Message to the peer">
+                    <button>Send</button>
+                </form>
+            </div>
+            <details id="turn" class="card"></details>
+            <details class="card">
+                <summary>Log</summary>
+                <ul id="log"></ul>
+            </details>
+        </aside>
+    </main>
+    <script src="/ml-assets/ml-socket.js"></script>
+    <script src="/ml-assets/ml-webrtc.js"></script>
+    <script src="/ml-assets/ml-page.js"></script>
+    <script>
+        (async function () {
+            'use strict';
+            const page = MLPage.settings();
+            const { $, log, status } = MLPage;
+            const name = page.name || 'duplex';
+            const remote = $('remote');
+
+            let target = page.target;
+            let activeId = null;     // the peer shown on screen
+            let endedBy = null;
+            let timer = null;
+            let source = { stream: null, stop() {} };
+            const muted = { audio: false, video: false };
+
+            $('server').textContent = page.signaling;
+            $('room').textContent = page.room || '-';
+            $('name').textContent = name;
+            $('target').textContent = target || '-';
+            $('source').value = page.query.get('source') || 'camera';
+
+            function placeholder(text) {
+                $('placeholder').textContent = text;
+                $('placeholder').hidden = !text;
+            }
+
+            if (!page.room) {
+                status('No room given', 'error');
+                placeholder('Open this page as /room/peer-name, or start from the home page.');
+                return;
+            }
+
+            function applyMute() {
+                if (!source.stream) return;
+                source.stream.getTracks().forEach((track) => { track.enabled = !muted[track.kind]; });
+            }
+
+            async function openSource(kind) {
+                try {
+                    return await MLPage.openSource(kind);
+                } catch (error) {
+                    log('Cannot open the source "' + kind + '": ' + error.message);
+                    $('source').value = 'none';
+                    return MLPage.openSource('none');
+                }
+            }
+
+            placeholder('Waiting for access to the source…');
+            source = await openSource($('source').value);
+            $('local').srcObject = source.stream;
+
+            const client = new MLWebRTC.Client({
+                signaling: page.signaling,
+                info: { nickName: name, mode: 'sender' },
+                localStream: source.stream,
+                turn: MLPage.savedTurn()
+            });
+            MLPage.reportClient(client);
+
+            function showPeer(id) {
+                activeId = id;
+                $('target').textContent = client.nameOf(id);
+                $('hangup').disabled = false;
+            }
+
+            function clearPeer(text) {
+                activeId = null;
+                remote.srcObject = null;
+                $('hangup').disabled = true;
+                $('target').textContent = target || '-';
+                placeholder(text);
+            }
+
+            function call(id) {
+                endedBy = null;
+                showPeer(id);
+                placeholder('Calling ' + client.nameOf(id) + '…');
+                client.call(id);
+            }
+
+            function update() {
+                MLPage.renderMembers(client, client.memberList(), (member) => ({
+                    selected: member.id === activeId,
+                    button: client.hasPeer(member.id) ? null : 'Call',
+                    run: () => {
+                        target = client.nameOf(member.id);
+                        call(member.id);
+                    }
+                }));
+                const member = client.findPeer(target);
+                if (!member) {
+                    if (!activeId && client.id) {
+                        status(target ? 'Waiting for ' + target : 'Ready', target ? 'warn' : 'ok');
+                        placeholder(target ? 'Waiting for "' + target + '" to join…' : 'Waiting for a call, or choose a peer from the list.');
+                    }
+                    return;
+                }
+                // The other side may call first; call ourselves only if it does not.
+                if (!timer && !client.hasPeer(member.id) && member.id !== endedBy) {
+                    timer = setTimeout(() => {
+                        timer = null;
+                        if (client.findPeer(target) && !client.hasPeer(member.id) && member.id !== endedBy) call(member.id);
+                    }, 1500);
+                }
+            }
+
+            client.on('connected', () => status('Connected to the server'));
+            client.on('members', update);
+            client.on('peer', ({ peerId }) => {
+                showPeer(peerId);
+                update();
+            });
+            client.on('stream', ({ peerId, stream }) => {
+                if (peerId !== activeId) showPeer(peerId);
+                MLPage.showStream(remote, stream);
+                placeholder('');
+                status('Connected with ' + client.nameOf(peerId), 'ok');
+            });
+            client.on('channel-open', ({ peerId }) => {
+                log('Messages to ' + client.nameOf(peerId) + ' are possible');
+            });
+            client.on('peer-closed', ({ peerId, reason }) => {
+                if (reason === 'bye' || reason === 'hangup') endedBy = peerId;
+                if (peerId !== activeId) return;
+                clearPeer(reason === 'bye' ? 'The peer ended the call.' : 'The connection is closed.');
+                status('Not connected', 'warn');
+                if (reason === 'failed') update();
+            });
+            client.on('message', ({ peerId, text, system }) => {
+                if (!system) MLPage.addChat(client.nameOf(peerId), text);
+            });
+
+            MLPage.setupTurnForm(() => location.reload());
+            MLPage.setupChat((text) => !!activeId && client.sendMessage(activeId, text));
+
+            $('source').addEventListener('change', async () => {
+                const next = await openSource($('source').value);
+                const previous = source;
+                source = next;
+                applyMute();
+                $('local').srcObject = source.stream;
+                client.setLocalStream(source.stream);
+                previous.stop();
+            });
+            const toggle = (kind, button, offText, onText) => $(button).addEventListener('click', () => {
+                muted[kind] = !muted[kind];
+                applyMute();
+                $(button).textContent = muted[kind] ? offText : onText;
+                $(button).classList.toggle('active', muted[kind]);
+            });
+            toggle('audio', 'mute-audio', 'Unmute mic', 'Mute mic');
+            toggle('video', 'mute-video', 'Start video', 'Stop video');
+            $('fullscreen').addEventListener('click', () => MLPage.fullscreen(remote));
+            $('toggle-stats').addEventListener('click', () => {
+                $('stats').hidden = !$('stats').hidden;
+                $('toggle-stats').classList.toggle('active', !$('stats').hidden);
+            });
+            setInterval(async () => {
+                if (!$('stats').hidden) $('stats').textContent = await MLPage.describeStats(client.connectionOf(activeId));
+            }, 1000);
+            $('hangup').addEventListener('click', () => {
+                if (activeId) client.hangup(activeId);
+                update();
+            });
+            addEventListener('pagehide', () => client.close());
+
+            client.connect().join(page.room);
+        })();
+    </script>
+</body>
+</html>

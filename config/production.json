@@ -1,0 +1,23 @@
+{
+  "server": {
+    "port": 8889,
+    "/* secure */": "/* whether this connects via https */",
+    "secure": true,
+    "key": "config/sslcerts/key.pem",
+    "cert": "config/sslcerts/cert.pem",
+    "password": null,
+    "pingTimeout": 10000,
+    "pingInterval": 4800
+  },
+  "rooms": {
+    "/* maxClients */": "/* maximum number of clients per room. 0 = no limit */",
+    "maxClients": 0
+  },
+  "stunservers": [
+    {
+      "url": "stun:stun.l.google.com:19302"
+    }
+  ],
+  "/* turnservers */": "/* e.g. { urls: [turn:turn.example.com:3478], secret: shared-secret, expiry: 86400 }, see README.md */",
+  "turnservers": []
+}

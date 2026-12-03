@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Viewer · Medialooks WebRTC</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%232f6fe4'/%3E%3Ccircle cx='12' cy='12' r='2.5' fill='white'/%3E%3Cpath d='M8 8a5.5 5.5 0 0 0 0 8M16 8a5.5 5.5 0 0 1 0 8' fill='none' stroke='white' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
+    <link rel="stylesheet" href="/ml-assets/app.css">
+</head>
+<body>
+    <header>
+        <a class="brand" href="/">Medialooks WebRTC 1.0</a>
+        <h1>Viewer</h1>
+        <span id="status" class="status">Connecting…</span>
+    </header>
+    <main class="layout">
+        <section class="stage">
+            <div class="screen">
+                <video id="remote" autoplay playsinline muted></video>
+                <div id="placeholder" class="placeholder">Connecting…</div>
+                <pre id="stats" class="stats" hidden></pre>
+            </div>
+            <div class="toolbar">
+                <button id="unmute" type="button" class="primary" data-icon="sound">Unmute</button>
+                <button id="fullscreen" type="button" data-icon="fullscreen">Full screen</button>
+                <button id="toggle-stats" type="button" data-icon="stats">Statistics</button>
+                <button id="connect" type="button" class="end" data-icon="power">Disconnect</button>
+            </div>
+        </section>
+        <aside>
+            <div class="card">
+                <h2>Connection</h2>
+                <dl>
+                    <dt>Server</dt><dd id="server"></dd>
+                    <dt>Room</dt><dd id="room"></dd>
+                    <dt>Watching</dt><dd id="target"></dd>
+                </dl>
+            </div>
+            <div class="card">
+                <h2>In this room</h2>
+                <ul id="members" class="members"></ul>
+            </div>
+            <div class="card">
+                <h2>Messages</h2>
+                <ul id="chat-messages"></ul>
+                <form id="chat-form">
+                    <input id="chat-input" autocomplete="off" placeholder="Message to the peer">
+                    <button>Send</button>
+                </form>
+            </div>
+            <details id="turn" class="card"></details>
+            <details class="card">
+                <summary>Log</summary>
+                <ul id="log"></ul>
+            </details>
+        </aside>
+    </main>
+    <script src="/ml-assets/ml-socket.js"></script>
+    <script src="/ml-assets/ml-webrtc.js"></script>
+    <script src="/ml-assets/ml-page.js"></script>
+    <script>
+        (function () {
+            'use strict';
+            const page = MLPage.settings();
+            const { $, log, status } = MLPage;
+            const name = page.name || MLPage.randomName('viewer');
+            const video = $('remote');
+
+            let target = page.target;
+            let targetId = null;     // id of the watched peer while it is in the room
+            let endedBy = null;      // id of a peer that said goodbye: do not call it again
+            let janusAsked = null;
+            let wanted = true;
+            let timer = null;
+            let watchdog = null;
+
+            $('server').textContent = page.signaling;
+            $('room').textContent = page.room || '-';
+            $('target').textContent = target || '-';
+
+            function placeholder(text) {
+                $('placeholder').textContent = text;
+                $('placeholder').hidden = !text;
+            }
+
+            function clearVideo() {
+                video.srcObject = null;
+                clearTimeout(watchdog);
+            }
+
+            if (!page.room) {
+                status('No room given', 'error');
+                placeholder('Open this page as /room/peer-name, or start from the home page.');
+                return;
+            }
+
+            const client = new MLWebRTC.Client({
+                signaling: page.signaling, info: { nickName: name, mode: '' }, turn: MLPage.savedTurn()
+            });
+            MLPage.reportClient(client);
+
+            function waitFor(delay) {
+                clearTimeout(timer);
+                timer = setTimeout(() => {
+                    timer = null;
+                    connectNow();
+                }, delay);
+            }
+
+            function connectNow() {
+                const member = client.findPeer(target);
+                if (!wanted || !member || member.id === endedBy || client.hasPeer(member.id)) return;
+                status('Connecting to ' + target + '…');
+                placeholder('Connecting to ' + target + '…');
+                if (member.multicastType === 'janus') {
+                    if (janusAsked === member.id) return;
+                    janusAsked = member.id;
+                    client.setInfo({ nickName: name, mode: 'receiver', multicastType: 'janus' });
+                    client.join(page.room);
+                    client.requestJanusStream(member);
+                } else {
+                    client.call(member.id);
+                }
+                clearTimeout(watchdog);
+                watchdog = setTimeout(() => {
+                    if (!video.srcObject) {
+                        status('No media from the peer yet', 'warn');
+                        placeholder(target + ' has not sent any media. It may be a receiver, or it rejected the connection.');
+                    }
+                }, 15000);
+            }
+
+            function update() {
+                MLPage.renderMembers(client, client.memberList(), (member) => ({
+                    selected: member.id === targetId,
+                    button: member.id === targetId ? null : 'Watch',
+                    run: () => select(client.nameOf(member.id))
+                }));
+                if (!target) {
+                    placeholder('Choose a peer from the list.');
+                    return;
+                }
+                const member = client.findPeer(target);
+                if (!member) {
+                    targetId = null;
+                    janusAsked = null;
+                    clearTimeout(timer);
+                    timer = null;
+                    clearVideo();
+                    if (client.id) {
+                        status('Waiting for ' + target, 'warn');
+                        placeholder('Waiting for "' + target + '" to join room "' + page.room + '"…');
+                    }
+                    return;
+                }
+                if (targetId && targetId !== member.id) {
+                    client.closeLink(targetId);
+                    clearVideo();
+                }
+                targetId = member.id;
+                // A C++ receiver may call us first, so give it a moment before calling.
+                if (wanted && !timer && !client.hasPeer(member.id) && member.id !== endedBy) {
+                    waitFor(member.mode === 'sender' ? 200 : 1500);
+                }
+            }
+
+            function select(newTarget) {
+                if (targetId) client.hangup(targetId);
+                target = newTarget;
+                targetId = null;
+                endedBy = null;
+                wanted = true;
+                clearTimeout(timer);
+                timer = null;
+                $('target').textContent = target;
+                $('connect').textContent = 'Disconnect';
+                history.replaceState(null, '', location.pathname.split('/').length > 2
+                    ? '/' + encodeURIComponent(page.room) + '/' + encodeURIComponent(target) + location.search
+                    : location.href);
+                update();
+            }
+
+            client.on('connected', () => status('Connected to the server'));
+            client.on('members', update);
+            client.on('stream', ({ peerId, stream }) => {
+                if (peerId !== targetId) return;
+                clearTimeout(watchdog);
+                MLPage.showStream(video, stream);
+                placeholder('');
+                status('Receiving from ' + target, 'ok');
+            });
+            client.on('peer-closed', ({ peerId, reason }) => {
+                if (peerId !== targetId) return;
+                clearVideo();
+                janusAsked = null;
+                if (reason === 'bye') {
+                    endedBy = peerId;
+                    status('The peer ended the connection', 'warn');
+                    placeholder(target + ' ended the connection.');
+                } else if (reason === 'failed') {
+                    status('Connection failed, retrying…', 'warn');
+                    placeholder('Connection failed, retrying…');
+                    waitFor(2000);
+                }
+            });
+            client.on('message', ({ peerId, text, system }) => {
+                if (!system) MLPage.addChat(client.nameOf(peerId), text);
+            });
+
+            MLPage.setupTurnForm(() => location.reload());
+            MLPage.setupChat((text) => !!targetId && client.sendMessage(targetId, text));
+
+            $('unmute').addEventListener('click', () => {
+                video.muted = !video.muted;
+                video.play().catch(() => {});
+                $('unmute').textContent = video.muted ? 'Unmute' : 'Mute';
+                $('unmute').classList.toggle('primary', video.muted);
+            });
+            $('fullscreen').addEventListener('click', () => MLPage.fullscreen(video));
+            $('toggle-stats').addEventListener('click', () => {
+                $('stats').hidden = !$('stats').hidden;
+                $('toggle-stats').classList.toggle('active', !$('stats').hidden);
+            });
+            setInterval(async () => {
+                if ($('stats').hidden) return;
+                const size = video.videoWidth ? video.videoWidth + 'x' + video.videoHeight + '\n' : '';
+                $('stats').textContent = size + await MLPage.describeStats(client.connectionOf(targetId));
+            }, 1000);
+            $('connect').addEventListener('click', () => {
+                wanted = !wanted;
+                $('connect').textContent = wanted ? 'Disconnect' : 'Connect';
+                endedBy = null;
+                janusAsked = null;
+                if (wanted) return update();
+                clearTimeout(timer);
+                timer = null;
+                if (targetId) client.hangup(targetId);
+                clearVideo();
+                status('Disconnected', 'warn');
+                placeholder('Disconnected.');
+            });
+            addEventListener('pagehide', () => client.close());
+
+            client.connect().join(page.room);
+        })();
+    </script>
+</body>
+</html>

@@ -1,0 +1,91 @@
+name: Release
+
+# Pushing a tag such as v1.1.0 tests the server, builds the Docker image, checks that a
+# container serves HTTPS, publishes a GitHub release with the image and the deploy bundle, and
+# pushes the image to the GitHub Container Registry.
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+
+permissions:
+  contents: write
+  packages: write
+
+env:
+  IMAGE: ghcr.io/medialooks-llc/webrtc1-signaling-server
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Version from the tag
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          expected="$(node -p "require('./package.json').version")"
+          if [ "$version" != "$expected" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match version $expected in package.json" >&2
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Test
+        run: node --test
+
+      - name: Build the image
+        run: |
+          docker build --build-arg VERSION="$VERSION" --build-arg REVISION="$GITHUB_SHA" \
+            -t "$IMAGE:$VERSION" -t "$IMAGE:latest" .
+
+      - name: Check that a container serves HTTPS
+        run: |
+          mkdir smoke
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=signal.test" \
+            -addext "subjectAltName=DNS:signal.test" -keyout smoke/privkey.pem -out smoke/fullchain.pem
+          chmod 644 smoke/*.pem
+          docker run -d --name smoke -e DOMAIN=signal.test -p 8889:8889 -v "$PWD/smoke:/certs:ro" "$IMAGE:$VERSION"
+          answer=""
+          for attempt in $(seq 30); do
+            answer="$(curl -fsS --cacert smoke/fullchain.pem --resolve signal.test:8889:127.0.0.1 \
+              https://signal.test:8889/healthz || true)"
+            [ -n "$answer" ] && break
+            sleep 1
+          done
+          docker logs smoke
+          [ "$answer" = '{"status":"ok"}' ]
+          docker rm -f smoke
+
+      - name: Package
+        run: |
+          mkdir dist
+          docker save "$IMAGE:$VERSION" "$IMAGE:latest" | gzip -9 \
+            > "dist/webrtc1-signaling-server-$VERSION-docker-amd64.tar.gz"
+          bundle="webrtc1-signaling-server-$VERSION-deploy"
+          mkdir -p "$bundle/certs" "$bundle/scripts"
+          cp docker-compose.yml .env.example DEPLOY.md README.md LICENSE "$bundle/"
+          cp scripts/certbot-deploy-hook.sh "$bundle/scripts/"
+          chmod +x "$bundle/scripts/certbot-deploy-hook.sh"
+          zip -r "dist/$bundle.zip" "$bundle"
+          (cd dist && sha256sum *.tar.gz *.zip > SHA256SUMS)
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sed "s/{{VERSION}}/$VERSION/g" .github/release-notes.md > notes.md
+          gh release create "$GITHUB_REF_NAME" dist/* --verify-tag \
+            --title "WebRTC 1.0 signaling server $VERSION" --notes-file notes.md
+
+      - name: Push the image to the GitHub Container Registry
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE:$VERSION"
+          docker push "$IMAGE:latest"

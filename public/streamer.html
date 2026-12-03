@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Streamer · Medialooks WebRTC</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%232f6fe4'/%3E%3Ccircle cx='12' cy='12' r='2.5' fill='white'/%3E%3Cpath d='M8 8a5.5 5.5 0 0 0 0 8M16 8a5.5 5.5 0 0 1 0 8' fill='none' stroke='white' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
+    <link rel="stylesheet" href="/ml-assets/app.css">
+</head>
+<body>
+    <header>
+        <a class="brand" href="/">Medialooks WebRTC 1.0</a>
+        <h1>Streamer</h1>
+        <span id="status" class="status">Stopped</span>
+    </header>
+    <main class="layout">
+        <section class="stage">
+            <div class="screen">
+                <video id="local" autoplay playsinline muted></video>
+                <div id="placeholder" class="placeholder">Press Start to publish.</div>
+                <pre id="stats" class="stats" hidden></pre>
+            </div>
+            <form id="settings" class="stage">
+                <div class="toolbar">
+                    <button id="start" class="primary" data-icon="play">Start</button>
+                    <button id="toggle-stats" type="button" data-icon="stats">Statistics</button>
+                    <button id="fullscreen" type="button" data-icon="fullscreen">Full screen</button>
+                </div>
+                <div class="card fields">
+                    <label>Room <input id="room" required pattern="[^\/]+"></label>
+                    <label>Stream name <input id="name" required pattern="[^\/]+"></label>
+                    <label class="wide">Source
+                        <select id="source">
+                            <option value="camera">Camera and microphone</option>
+                            <option value="screen">Screen</option>
+                            <option value="test">Test pattern</option>
+                        </select>
+                    </label>
+                    <label>Video codec
+                        <select id="vidEncoder">
+                            <option value="vp8">VP8</option>
+                            <option value="vp9">VP9</option>
+                            <option value="h264">H.264</option>
+                        </select>
+                    </label>
+                    <label>Video bitrate <input id="vidBitrate" value="default" placeholder="default, 800K, 4M"></label>
+                    <label>Audio codec
+                        <select id="audEncoder">
+                            <option value="opus">Opus</option>
+                        </select>
+                    </label>
+                    <label>Audio bitrate <input id="audBitrate" value="128K" placeholder="default, 64K, 128K"></label>
+                </div>
+            </form>
+        </section>
+        <aside>
+            <div class="card">
+                <h2>Watch this stream</h2>
+                <label>Browser
+                    <span class="row"><input id="viewer-link" readonly><button type="button" data-copy="viewer-link" data-icon="copy">Copy</button></span>
+                </label>
+                <label>Medialooks C++ / .NET receiver
+                    <span class="row"><input id="client-link" readonly><button type="button" data-copy="client-link" data-icon="copy">Copy</button></span>
+                </label>
+                <p id="tls-hint" class="hint notice" hidden>The C++ client connects over TLS only: run the server with "secure": true for it.</p>
+            </div>
+            <div class="card">
+                <h2>In this room</h2>
+                <ul id="members" class="members"></ul>
+            </div>
+            <div class="card">
+                <h2>Messages</h2>
+                <ul id="chat-messages"></ul>
+                <form id="chat-form">
+                    <input id="chat-input" autocomplete="off" placeholder="Message to all connected peers">
+                    <button>Send</button>
+                </form>
+            </div>
+            <details id="turn" class="card"></details>
+            <details class="card">
+                <summary>Log</summary>
+                <ul id="log"></ul>
+            </details>
+        </aside>
+    </main>
+    <script src="/ml-assets/ml-socket.js"></script>
+    <script src="/ml-assets/ml-webrtc.js"></script>
+    <script src="/ml-assets/ml-page.js"></script>
+    <script>
+        (function () {
+            'use strict';
+            const page = MLPage.settings();
+            const { $, log, status } = MLPage;
+            const fields = ['room', 'name', 'source', 'vidEncoder', 'vidBitrate', 'audEncoder', 'audBitrate'];
+
+            let client = null;
+            let source = null;
+            let busy = false;
+
+            $('room').value = MLPage.randomName('Room');
+            $('name').value = MLPage.randomName('WebStreamer');
+            fields.forEach((id) => {
+                const value = page.query.get(id) || (id === 'room' ? page.room : id === 'name' ? page.name : '');
+                if (value) $(id).value = value;
+            });
+
+            function updateLinks() {
+                const link = MLPage.pageUrl(page.signaling, $('room').value, $('name').value);
+                $('viewer-link').value = link;
+                $('client-link').value = String(page.signaling).replace(/\/+$/, '') + '/' + $('room').value + '/' + $('name').value;
+                $('tls-hint').hidden = page.signaling.startsWith('https:');
+            }
+
+            function placeholder(text) {
+                $('placeholder').textContent = text;
+                $('placeholder').hidden = !text;
+            }
+
+            function lock(running) {
+                fields.forEach((id) => { $(id).disabled = running; });
+                $('start').textContent = running ? 'Stop' : 'Start';
+                $('start').classList.toggle('primary', !running);
+            }
+
+            function renderMembers() {
+                if (!client) return;
+                MLPage.renderMembers(client, client.memberList(), (member) => ({ selected: client.hasPeer(member.id) }));
+                const watching = client.memberList().filter((member) => client.hasPeer(member.id)).length;
+                if (client.id) status('Publishing, ' + watching + ' connected', 'ok');
+            }
+
+            async function start() {
+                const room = $('room').value.trim();
+                const name = $('name').value.trim();
+                const settings = {
+                    videoCodec: $('vidEncoder').value,
+                    videoBitrate: $('vidBitrate').value.trim() || 'default',
+                    audioCodec: $('audEncoder').value,
+                    audioBitrate: $('audBitrate').value.trim() || 'default'
+                };
+                status('Opening the source…');
+                source = await MLPage.openSource($('source').value);
+                MLPage.showStream($('local'), source.stream);
+                placeholder('');
+                lock(true);
+
+                const info = {
+                    nickName: name,
+                    mode: 'sender',
+                    vidEncoder: settings.videoCodec,
+                    vidBitrate: settings.videoBitrate,
+                    audEncoder: settings.audioCodec,
+                    audBitrate: settings.audioBitrate
+                };
+                const janus = page.query.get('multicast') === 'janus';
+                if (janus) info.multicastType = 'janus';
+
+                client = new MLWebRTC.Client({
+                    signaling: page.signaling,
+                    info,
+                    localStream: source.stream,
+                    receive: false,
+                    sendSettings: settings,
+                    turn: MLPage.savedTurn()
+                });
+                MLPage.reportClient(client);
+                client.on('members', renderMembers);
+                client.on('joined', renderMembers);
+                client.on('peer', renderMembers);
+                client.on('peer-closed', renderMembers);
+                client.on('message', ({ peerId, text, system }) => {
+                    if (!system) MLPage.addChat(client ? client.nameOf(peerId) : peerId, text);
+                });
+                client.on('janus-request', () => client.call('janus', { data: false }));
+                client.connect().join(room);
+
+                // A screen capture can be ended from the browser's own controls.
+                source.stream.getTracks().forEach((track) => { track.onended = stop; });
+            }
+
+            function stop() {
+                if (client) client.close();
+                client = null;
+                if (source) source.stop();
+                source = null;
+                $('local').srcObject = null;
+                $('members').textContent = '';
+                lock(false);
+                placeholder('Press Start to publish.');
+                status('Stopped');
+            }
+
+            $('settings').addEventListener('submit', async (event) => {
+                event.preventDefault();
+                if (busy) return;
+                if (client) return stop();
+                busy = true;
+                try {
+                    await start();
+                } catch (error) {
+                    stop();
+                    status('Cannot start: ' + error.message, 'error');
+                }
+                busy = false;
+            });
+            // "required" fields are not checked while they are disabled, so Stop always works.
+            ['room', 'name'].forEach((id) => $(id).addEventListener('input', updateLinks));
+            document.querySelectorAll('[data-copy]').forEach((button) =>
+                button.addEventListener('click', () => MLPage.copyText($(button.dataset.copy).value, button)));
+            MLPage.setupTurnForm(() => {
+                if (client) log('The TURN server is used after Stop and Start.');
+            });
+            MLPage.setupChat((text) => !!client && client.sendToAll(text) > 0);
+            $('fullscreen').addEventListener('click', () => MLPage.fullscreen($('local')));
+            $('toggle-stats').addEventListener('click', () => {
+                $('stats').hidden = !$('stats').hidden;
+                $('toggle-stats').classList.toggle('active', !$('stats').hidden);
+            });
+            setInterval(async () => {
+                if ($('stats').hidden || !client) return;
+                const texts = await Promise.all(client.memberList()
+                    .filter((member) => client.hasPeer(member.id))
+                    .map(async (member) => client.nameOf(member.id) + '\n' + await MLPage.describeStats(client.connectionOf(member.id))));
+                $('stats').textContent = texts.join('\n\n') || 'Nobody is connected';
+            }, 1000);
+            addEventListener('pagehide', stop);
+
+            updateLinks();
+            if (page.query.get('autostart')) $('settings').requestSubmit();
+        })();
+    </script>
+</body>
+</html>
