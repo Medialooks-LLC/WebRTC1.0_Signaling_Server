@@ -18,15 +18,15 @@ Download from the [releases page](https://github.com/Medialooks-LLC/WebRTC1.0_Si
 
 | File | Contents |
 | --- | --- |
-| `webrtc1-signaling-server-1.1.0-deploy.zip` | `docker-compose.yml`, `.env.example`, this instruction, the Let's Encrypt hook |
-| `webrtc1-signaling-server-1.1.0-docker-amd64.tar.gz` | the Docker image |
+| `webrtc1-signaling-server-1.2.0-deploy.zip` | `docker-compose.yml`, `.env.example`, this instruction, the Let's Encrypt hook |
+| `webrtc1-signaling-server-1.2.0-docker-amd64.tar.gz` | the Docker image |
 | `SHA256SUMS` | checksums of both |
 
 ```sh
 sha256sum -c SHA256SUMS
-sudo unzip webrtc1-signaling-server-1.1.0-deploy.zip -d /opt
-sudo mv /opt/webrtc1-signaling-server-1.1.0-deploy /opt/signaling
-sudo docker load -i webrtc1-signaling-server-1.1.0-docker-amd64.tar.gz
+sudo unzip webrtc1-signaling-server-1.2.0-deploy.zip -d /opt
+sudo mv /opt/webrtc1-signaling-server-1.2.0-deploy /opt/signaling
+sudo docker load -i webrtc1-signaling-server-1.2.0-docker-amd64.tar.gz
 cd /opt/signaling
 ```
 
@@ -39,7 +39,7 @@ To build the image yourself instead:
 ```sh
 git clone https://github.com/Medialooks-LLC/WebRTC1.0_Signaling_Server.git
 cd WebRTC1.0_Signaling_Server
-sudo docker build -t ghcr.io/medialooks-llc/webrtc1-signaling-server:1.1.0 .
+sudo docker build -t ghcr.io/medialooks-llc/webrtc1-signaling-server:1.2.0 .
 ```
 
 ## 3. TLS certificate
@@ -129,6 +129,7 @@ DOMAIN=signal.example.com
 | `TURN_ORIGINS` | | web page origins that receive TURN credentials |
 | `TURN_FOR_SDK_CLIENTS` | `true` | pass TURN settings to C++ clients, see step 7 |
 | `MAX_CLIENTS_PER_ROOM` | no limit | |
+| `JANUS_URLS` | | your Janus servers, comma separated, see [Janus multicast](README.md#janus-multicast) |
 | `SECURE` | `true` | `false` only behind a reverse proxy |
 
 Put values that contain `$` or `#` in single quotes. The `.env` file holds secrets: keep it
@@ -308,3 +309,4 @@ check how your own applications behave.
 | C++ `Login` fails or times out | address starts with `https://`; port open; `webrtc20.enabled=false`; `MIN_TLS_VERSION` too high for an old client |
 | Peers connect, but there is no media between networks | TURN server (step 7); a C++ client that makes the call may need its own `turn_server` |
 | The browser does not offer the camera | the page must be opened with `https://` |
+| A Janus sender gets no viewers; the log says `Janus: Cannot connect` or `no Janus server is configured` | `JANUS_URLS`; the Janus port is open for the signaling server |

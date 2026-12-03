@@ -4,7 +4,7 @@
 
 services:
   signaling:
-    image: ${SIGNALING_IMAGE:-ghcr.io/medialooks-llc/webrtc1-signaling-server:1.1.0}
+    image: ${SIGNALING_IMAGE:-ghcr.io/medialooks-llc/webrtc1-signaling-server:1.2.0}
     restart: unless-stopped
     ports:
       - "${HTTPS_PORT:-443}:8889"
@@ -25,6 +25,7 @@ services:
       TURN_ORIGINS: ${TURN_ORIGINS:-}
       TURN_FOR_SDK_CLIENTS: ${TURN_FOR_SDK_CLIENTS:-}
       MAX_CLIENTS_PER_ROOM: ${MAX_CLIENTS_PER_ROOM:-}
+      JANUS_URLS: ${JANUS_URLS:-}
     volumes:
       - ${CERTS_DIR:-./certs}:/certs:ro
     read_only: true

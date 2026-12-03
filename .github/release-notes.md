@@ -1,5 +1,14 @@
 Signaling server and browser pages for the classic (1.0) Medialooks WebRTC components.
 
+## Changed in this version
+
+- The files of the former SimpleWebRTC pages (`/simplewebrtc.bundle.js`, `/jquery.min.js`,
+  `/style.css`) are no longer served. Own pages that load them must bring their own copies or move
+  to `ml-webrtc.js`.
+- Wowza support is removed.
+- Janus multicast no longer needs extra packages and is part of the Docker image. List your Janus
+  server in `JANUS_URLS`; the server no longer connects to addresses that only a client names.
+
 ## Files
 
 | File | Contents |

@@ -22,7 +22,8 @@ test('environment variables override the configuration file', () => {
         DOMAIN: 'Signal.Example.com', PUBLIC_PORT: '443', SSL_CERT: '/certs/a.pem', SSL_KEY: '/certs/b.pem',
         MIN_TLS_VERSION: 'TLSv1.2', TURN_URLS: 'turn:t.example.com:3478, turns:t.example.com:5349',
         TURN_SECRET: 'shared', TURN_EXPIRY: '600', STUN_URLS: 'none', MAX_CLIENTS_PER_ROOM: '4',
-        TURN_ORIGINS: 'https://www.example.com', TURN_FOR_SDK_CLIENTS: 'false'
+        TURN_ORIGINS: 'https://www.example.com', TURN_FOR_SDK_CLIENTS: 'false',
+        JANUS_URLS: 'ws://janus.example.com:8188, https://janus.example.com/janus'
     });
     assert.strictEqual(config.server.domain, 'signal.example.com');
     assert.strictEqual(config.server.cert, '/certs/a.pem');
@@ -35,12 +36,14 @@ test('environment variables override the configuration file', () => {
     assert.strictEqual(config.rooms.maxClients, 4);
     assert.deepStrictEqual(config.turnorigins, ['https://www.example.com']);
     assert.strictEqual(config.turnForSdkClients, false);
+    assert.deepStrictEqual(config.janusservers,
+        [{ url: 'ws://janus.example.com:8188' }, { url: 'https://janus.example.com/janus' }]);
 });
 
 test('empty variables, as passed by Docker Compose, change nothing', () => {
     const names = ['DOMAIN', 'PUBLIC_PORT', 'SSL_PASSPHRASE', 'SECURE', 'MIN_TLS_VERSION', 'STUN_URLS', 'TURN_URLS',
         'TURN_SECRET', 'TURN_USERNAME', 'TURN_PASSWORD', 'TURN_EXPIRY', 'TURN_ORIGINS', 'TURN_FOR_SDK_CLIENTS',
-        'MAX_CLIENTS_PER_ROOM'];
+        'MAX_CLIENTS_PER_ROOM', 'JANUS_URLS'];
     const empty = {};
     names.forEach((name) => { empty[name] = ''; });
     assert.deepStrictEqual(load(empty), load({}));
@@ -54,6 +57,7 @@ test('a static TURN account and wrong settings', () => {
     assert.throws(() => load({ DOMAIN: 'https://signal.example.com' }), /DOMAIN/);
     assert.throws(() => load({ SECURE: 'maybe' }), /SECURE/);
     assert.throws(() => load({ PORT: '80a' }), /PORT/);
+    assert.throws(() => load({ JANUS_URLS: 'janus.example.com:8188' }), /JANUS_URLS/);
 });
 
 test('public address', () => {

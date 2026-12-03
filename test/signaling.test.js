@@ -463,9 +463,12 @@ test('pages and assets', async (t) => {
     assert.strictEqual(await title('/room/' + peer.id), 'Duplex');
     peer.close();
 
-    for (const url of ['/ml-assets/app.css', '/ml-assets/ml-socket.js', '/ml-assets/ml-webrtc.js', '/ml-assets/ml-page.js',
-        '/css/style.css', '/room/js/simplewebrtc.bundle.js', '/js/jquery.min.js']) {
+    for (const url of ['/ml-assets/app.css', '/ml-assets/ml-socket.js', '/ml-assets/ml-webrtc.js', '/ml-assets/ml-page.js']) {
         assert.ok((await page(url)).length > 100, url);
+    }
+    // The files of the former SimpleWebRTC pages are gone and must not be answered with a page.
+    for (const url of ['/style.css', '/room/js/simplewebrtc.bundle.js', '/jquery.min.js']) {
+        assert.strictEqual((await fetch(server.http + url)).status, 404, url);
     }
     // Nothing outside the listed files is reachable.
     for (const url of ['/ml-assets/../../config/development.json', '/config/%2e%2e/server.js', '/..%2f..%2fserver.js']) {

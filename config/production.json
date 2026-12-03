@@ -19,5 +19,7 @@
     }
   ],
   "/* turnservers */": "/* e.g. { urls: [turn:turn.example.com:3478], secret: shared-secret, expiry: 86400 }, see README.md */",
-  "turnservers": []
+  "turnservers": [],
+  "/* janusservers */": "/* your Janus servers, e.g. { url: ws://janus.example.com:8188 }, see README.md */",
+  "janusservers": []
 }

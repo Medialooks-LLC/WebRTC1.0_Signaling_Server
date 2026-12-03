@@ -17,8 +17,6 @@ WORKDIR /app
 COPY package.json server.js LICENSE ./
 COPY lib ./lib
 COPY public ./public
-COPY css ./css
-COPY js ./js
 COPY config/docker.json ./config/
 COPY scripts/healthcheck.js ./scripts/
 
