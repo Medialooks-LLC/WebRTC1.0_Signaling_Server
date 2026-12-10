@@ -6,3 +6,8 @@ config/sslcerts
 node_modules
 dist
 test
+ci
+.gitlab
+.gitlab-ci.yml
+AGENTS.md
+tests

@@ -2,10 +2,12 @@ FROM node:24-alpine
 
 ARG VERSION=dev
 ARG REVISION=unknown
+ARG VCS_REF=$REVISION
+ARG SOURCE_DATE_EPOCH
 LABEL org.opencontainers.image.title="Medialooks WebRTC 1.0 signaling server" \
       org.opencontainers.image.source="https://github.com/Medialooks-LLC/WebRTC1.0_Signaling_Server" \
       org.opencontainers.image.version="$VERSION" \
-      org.opencontainers.image.revision="$REVISION" \
+      org.opencontainers.image.revision="$VCS_REF" \
       org.opencontainers.image.licenses="MIT"
 
 ENV NODE_ENV=production \

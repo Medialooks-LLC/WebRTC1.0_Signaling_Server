@@ -18,28 +18,28 @@ Download from the [releases page](https://github.com/Medialooks-LLC/WebRTC1.0_Si
 
 | File | Contents |
 | --- | --- |
-| `webrtc1-signaling-server-1.3.0-deploy.zip` | `docker-compose.yml`, `.env.example`, this instruction, the Let's Encrypt hook |
-| `webrtc1-signaling-server-1.3.0-docker-amd64.tar.gz` | the Docker image |
+| `webrtc1-signaling-server-deploy.zip` | `docker-compose.yml`, `.env.example`, this instruction, the Let's Encrypt hook |
+| `docker-image-linux-amd64.tar.gz` | the Docker image |
 | `SHA256SUMS` | checksums of both |
 
 ```sh
 sha256sum -c SHA256SUMS
-sudo unzip webrtc1-signaling-server-1.3.0-deploy.zip -d /opt
-sudo mv /opt/webrtc1-signaling-server-1.3.0-deploy /opt/signaling
-sudo docker load -i webrtc1-signaling-server-1.3.0-docker-amd64.tar.gz
+sudo unzip webrtc1-signaling-server-deploy.zip -d /opt
+sudo mv /opt/webrtc1-signaling-server-deploy /opt/signaling
+sudo docker load -i docker-image-linux-amd64.tar.gz
 cd /opt/signaling
 ```
 
-Instead of loading the file you can let Docker pull the image from the GitHub Container Registry
-(`sudo docker compose pull`). If the registry package is not public, sign in first with
-`docker login ghcr.io`.
+The deployment bundle selects the exact image from the Docker archive. Copy its `.env.example`
+as described below. If a release also lists a GitHub Container Registry image, you can set
+`SIGNALING_IMAGE` to that reference and use `sudo docker compose pull` instead.
 
 To build the image yourself instead:
 
 ```sh
 git clone https://github.com/Medialooks-LLC/WebRTC1.0_Signaling_Server.git
 cd WebRTC1.0_Signaling_Server
-sudo docker build -t ghcr.io/medialooks-llc/webrtc1-signaling-server:1.3.0 .
+sudo docker build -t ghcr.io/medialooks-llc/webrtc1-signaling-server:1.3.1 .
 ```
 
 ## 3. TLS certificate
