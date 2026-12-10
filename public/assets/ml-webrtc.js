@@ -11,7 +11,7 @@
     const PREFIX = /firefox/i.test(global.navigator.userAgent) ? 'moz' : 'webkit';
 
     // TURN settings in the forms the C++ client understands: a JSON list of servers,
-    // "user@password:host:port;..." or addresses (";" separated) with a user name and a password.
+    // "[turn:|turns:]user@password:host:port;..." or addresses (";" separated) with a user name and a password.
     function parseTurn(text, user, password) {
         const value = String(text || '').trim();
         if (!value) return [];
@@ -28,8 +28,35 @@
             }
         } else if (value.includes('@')) {
             servers = value.split(';').map((entry) => {
-                const match = /^\s*([^@]*)@([^:]*):(.+?)\s*$/.exec(entry);
-                return match && { urls: ['turn:' + match[3]], username: match[1], credential: match[2] };
+                let address = entry.trim();
+                const schemeMatch = /^(turns?):/i.exec(address);
+                const scheme = schemeMatch ? schemeMatch[1].toLowerCase() : 'turn';
+                if (schemeMatch) {
+                    address = address.substring(schemeMatch[0].length);
+                }
+
+                const query = address.indexOf('?');
+                const options = query < 0 ? '' : address.substring(query).toLowerCase();
+                address = query < 0 ? address : address.substring(0, query);
+                const at = address.indexOf('@');
+                const colon = address.indexOf(':');
+                if (at < 1 || colon < 1) {
+                    return null;
+                }
+
+                const username = address.substring(0, Math.min(at, colon));
+                const credential = colon < at ? address.substring(colon + 1, at) : address.substring(at + 1, colon);
+                const host = address.substring(Math.max(at, colon) + 1);
+                const hostMatch = /^([a-z0-9_.-]+)(?::([0-9]+))?$/i.exec(host);
+                if (!credential || /[@:\s/?#]/.test(username + credential) || !hostMatch
+                    || (hostMatch[2] && (Number(hostMatch[2]) < 1 || Number(hostMatch[2]) > 65535))) {
+                    return null;
+                }
+
+                // Match the native client: only UDP/TCP options reach the WebRTC URI parser.
+                const transport = options === '?transport=udp' || options === '?transport=tcp' ? options : '';
+                const url = `${scheme}:${host}${transport}`;
+                return { urls: [url], username, credential };
             });
         } else {
             servers = [{ urls: value.split(';').map((url) => url.trim()), username: user, credential: password }];
